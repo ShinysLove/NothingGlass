@@ -26,18 +26,24 @@ final class MediaArtworkTint {
     private static final int COVER_SAMPLE_SIZE = 96;
     private static final int RAYS = 256;
     private static final int PLATE_ALPHA = 202;
+    private static final PathInterpolator EASE = new PathInterpolator(0.25f, 0f, 0.16f, 1f);
+    private static final int[] SAMPLE_PIXELS = new int[COVER_SAMPLE_SIZE * COVER_SAMPLE_SIZE];
     private static final String REVEAL = """
-            uniform shader rays;
+            uniform shader fromRays;
+            uniform shader toRays;
             uniform float2 origin;
             uniform float radius;
             uniform float feather;
+            uniform float blend;
             layout(color) uniform half4 base;
 
             half4 main(float2 p) {
                 float distance = length(p - origin);
                 float coverage = 1.0 - smoothstep(radius - feather, radius + feather, distance);
                 half4 neutral = half4(base.rgb * base.a, base.a);
-                return mix(neutral, rays.eval(p), half(coverage));
+                half4 rays = blend <= 0.0 ? fromRays.eval(p)
+                        : (blend >= 1.0 ? toRays.eval(p) : mix(fromRays.eval(p), toRays.eval(p), half(blend)));
+                return mix(neutral, rays, half(coverage));
             }
             """;
 
@@ -61,10 +67,27 @@ final class MediaArtworkTint {
     private final Method readState;
     private final Method writeState;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final Map<Drawable, int[]> palettes = new WeakHashMap<>();
+    private final Map<Drawable, PaletteCache> palettes = new WeakHashMap<>();
     private final Map<Object, PlateTransition> transitions = new WeakHashMap<>();
     private boolean logged;
     private boolean drawFailed;
+
+    private static final class PaletteCache {
+        final int[] perimeter;
+        int lastSurface;
+        int[] lastTinted;
+
+        PaletteCache(int[] perimeter) {
+            this.perimeter = perimeter;
+        }
+
+        int[] tinted(int surface) {
+            if (lastTinted != null && lastSurface == surface) return lastTinted;
+            lastSurface = surface;
+            lastTinted = tintColors(perimeter, surface);
+            return lastTinted;
+        }
+    }
 
     MediaArtworkTint(ClassLoader loader, Class<?> modifier, Class<?> card) throws ReflectiveOperationException {
         getBackground = card.getMethod("getBackground");
@@ -104,7 +127,14 @@ final class MediaArtworkTint {
             Object artwork = getBackground.invoke(card);
             if (loadedIcon.isInstance(artwork)) {
                 Drawable drawable = (Drawable) getDrawable.invoke(artwork);
-                if (drawable != null) colors = tintColors(palettes.computeIfAbsent(drawable, MediaArtworkTint::samplePerimeter), surface);
+                if (drawable != null) {
+                    PaletteCache cache = palettes.get(drawable);
+                    if (cache == null) {
+                        cache = new PaletteCache(samplePerimeter(drawable));
+                        palettes.put(drawable, cache);
+                    }
+                    colors = cache.tinted(surface);
+                }
             }
         }
         PlateTransition transition = transitions.get(key);
@@ -143,46 +173,86 @@ final class MediaArtworkTint {
 
     private final class PlateTransition {
         private final Object signal;
-        private final int[] frame = new int[RAYS + 1];
-        private int[] target;
-        private int[] from;
         private Object dualBlock;
         private Object regularBlock;
         private ValueAnimator animator;
         private int revision;
         private int request;
         private int base;
+        private int lastGoalSurface;
+        private float lastGoalReveal;
+        private int[] lastGoalColors;
+        private int[] fromColors;
+        private int[] toColors;
+        private boolean crossfadeColors;
+        private int colorsVersion;
+        private float blend = 1f;
         private float reveal;
         private float fromReveal;
         private float targetReveal;
 
         PlateTransition(int flat) throws ReflectiveOperationException {
-            Arrays.fill(frame, flat);
-            target = frame.clone();
             base = flat;
+            lastGoalSurface = flat;
             signal = makeState.invoke(null, 0, null, 2, null);
         }
 
         void retarget(int[] colors, int flat) {
             float goal = colors == null ? 0f : 1f;
-            if (flat == base && goal == targetReveal && (colors == null || Arrays.equals(target, colors))) return;
+            if (flat == lastGoalSurface && goal == lastGoalReveal
+                    && (colors == null || colors == lastGoalColors || Arrays.equals(lastGoalColors, colors))) {
+                return;
+            }
+            lastGoalSurface = flat;
+            lastGoalReveal = goal;
+            if (colors != null) lastGoalColors = colors;
             base = flat;
-            targetReveal = goal;
-            target = colors == null ? frame.clone() : colors;
             int id = ++request;
             main.post(() -> {
                 if (id != request) return;
                 if (animator != null) animator.cancel();
-                if (reveal == 0f && targetReveal > 0f) System.arraycopy(target, 0, frame, 0, frame.length);
-                from = frame.clone();
+                base = flat;
+                if (colors == null) {
+                    if (reveal > 0f && crossfadeColors && fromColors != null && toColors != null && blend < 1f) {
+                        int[] snap = snapshotColors(fromColors, toColors, blend);
+                        fromColors = snap;
+                        toColors = snap;
+                        colorsVersion++;
+                    }
+                    crossfadeColors = false;
+                    blend = 1f;
+                } else if (reveal == 0f || toColors == null) {
+                    fromColors = colors;
+                    toColors = colors;
+                    crossfadeColors = false;
+                    blend = 1f;
+                    colorsVersion++;
+                } else {
+                    int[] snap = (crossfadeColors && fromColors != null && blend < 1f)
+                            ? snapshotColors(fromColors, toColors, blend)
+                            : toColors;
+                    if (snap == colors || Arrays.equals(snap, colors)) {
+                        fromColors = colors;
+                        toColors = colors;
+                        crossfadeColors = false;
+                        blend = 1f;
+                    } else {
+                        fromColors = snap;
+                        toColors = colors;
+                        crossfadeColors = true;
+                        blend = 0f;
+                    }
+                    colorsVersion++;
+                }
                 fromReveal = reveal;
+                targetReveal = goal;
                 if (!ValueAnimator.areAnimatorsEnabled()) {
                     update(1f);
                     return;
                 }
                 animator = ValueAnimator.ofFloat(0f, 1f);
                 animator.setDuration(targetReveal > 0f ? 390 : 300);
-                animator.setInterpolator(new PathInterpolator(0.25f, 0f, 0.16f, 1f));
+                animator.setInterpolator(EASE);
                 animator.addUpdateListener(value -> update((Float) value.getAnimatedValue()));
                 animator.start();
             });
@@ -190,14 +260,7 @@ final class MediaArtworkTint {
 
         private void update(float progress) {
             reveal = fromReveal + (targetReveal - fromReveal) * progress;
-            for (int i = 0; i < frame.length; i++) {
-                int a = from[i];
-                int b = target[i];
-                frame[i] = Color.argb(mix(Color.alpha(a), Color.alpha(b), progress),
-                        mix(Color.red(a), Color.red(b), progress),
-                        mix(Color.green(a), Color.green(b), progress),
-                        mix(Color.blue(a), Color.blue(b), progress));
-            }
+            blend = crossfadeColors ? progress : 1f;
             try {
                 writeState.invoke(signal, ++revision);
             } catch (ReflectiveOperationException exception) {
@@ -223,7 +286,10 @@ final class MediaArtworkTint {
                     private float lastX = Float.NaN;
                     private float lastY = Float.NaN;
                     private float lastWidth;
+                    private int lastColorsVersion = -1;
                     private int lastRevision = -1;
+                    private SweepGradient cachedFrom;
+                    private SweepGradient cachedTo;
                     private final RuntimeShader shader = new RuntimeShader(REVEAL);
 
                     @Override
@@ -258,24 +324,40 @@ final class MediaArtworkTint {
                         if ("Rtl".equals(((Enum<?>) getDirection.invoke(scope)).name())) x = width - x;
                         float y = height / 2f;
                         int currentRevision = (Integer) readState.invoke(signal);
-                        if (reveal == 0f) {
+                        int[] activeTo = toColors;
+                        if (reveal <= 0f || activeTo == null) {
                             paint.setShader(null);
                             paint.setColor(base);
                             lastRevision = -1;
-                        } else if (x != lastX || y != lastY || width != lastWidth || currentRevision != lastRevision) {
-                            shader.setInputShader("rays", new SweepGradient(x, y, frame.clone(), null));
-                            shader.setFloatUniform("origin", x, y);
-                            float farthest = (float) Math.hypot(Math.max(x, width - x), y);
-                            float feather = 28f * density;
-                            shader.setFloatUniform("radius", -feather + (farthest + 2f * feather) * reveal);
-                            shader.setFloatUniform("feather", feather);
-                            shader.setColorUniform("base", base);
-                            paint.setColor(Color.WHITE);
-                            paint.setShader(shader);
-                            lastX = x;
-                            lastY = y;
-                            lastWidth = width;
-                            lastRevision = currentRevision;
+                        } else {
+                            boolean originOrColorsChanged = x != lastX || y != lastY || colorsVersion != lastColorsVersion;
+                            if (originOrColorsChanged) {
+                                cachedTo = new SweepGradient(x, y, activeTo, null);
+                                int[] activeFrom = fromColors;
+                                cachedFrom = (crossfadeColors && activeFrom != null && activeFrom != activeTo)
+                                        ? new SweepGradient(x, y, activeFrom, null)
+                                        : cachedTo;
+                                shader.setInputShader("fromRays", cachedFrom);
+                                shader.setInputShader("toRays", cachedTo);
+                                shader.setFloatUniform("origin", x, y);
+                                lastColorsVersion = colorsVersion;
+                            }
+                            if (originOrColorsChanged || width != lastWidth || currentRevision != lastRevision) {
+                                float farthest = (float) Math.hypot(Math.max(x, width - x), y);
+                                float feather = 28f * density;
+                                shader.setFloatUniform("radius", -feather + (farthest + 2f * feather) * reveal);
+                                shader.setFloatUniform("feather", feather);
+                                shader.setFloatUniform("blend", crossfadeColors ? blend : 1f);
+                                shader.setColorUniform("base", base);
+                                if (paint.getShader() != shader) {
+                                    paint.setColor(Color.WHITE);
+                                    paint.setShader(shader);
+                                }
+                                lastX = x;
+                                lastY = y;
+                                lastWidth = width;
+                                lastRevision = currentRevision;
+                            }
                         }
                         canvas.drawRect(0, 0, width, height, paint);
                         if (!logged && reveal > 0f) {
@@ -285,6 +367,19 @@ final class MediaArtworkTint {
                     }
                 });
         }
+    }
+
+    private static int[] snapshotColors(int[] from, int[] to, float progress) {
+        int[] out = new int[to.length];
+        for (int i = 0; i < out.length; i++) {
+            int a = from[i];
+            int b = to[i];
+            out[i] = Color.argb(mix(Color.alpha(a), Color.alpha(b), progress),
+                    mix(Color.red(a), Color.red(b), progress),
+                    mix(Color.green(a), Color.green(b), progress),
+                    mix(Color.blue(a), Color.blue(b), progress));
+        }
+        return out;
     }
 
     private static int[] samplePerimeter(Drawable artwork) {
@@ -305,15 +400,19 @@ final class MediaArtworkTint {
             source.setBounds(original);
         }
         int[] samples = new int[RAYS + 1];
-        for (int ray = 0; ray < RAYS; ray++) {
-            double angle = ray * 2.0 * Math.PI / RAYS;
-            double x = Math.cos(angle);
-            double y = Math.sin(angle);
-            double edge = (COVER_SAMPLE_SIZE / 2.0 - 1.5) / Math.max(Math.abs(x), Math.abs(y));
-            samples[ray] = bitmap.getPixel((int) Math.round(center - 0.5 + x * edge),
-                    (int) Math.round(center - 0.5 + y * edge));
+        synchronized (SAMPLE_PIXELS) {
+            bitmap.getPixels(SAMPLE_PIXELS, 0, COVER_SAMPLE_SIZE, 0, 0, COVER_SAMPLE_SIZE, COVER_SAMPLE_SIZE);
+            bitmap.recycle();
+            for (int ray = 0; ray < RAYS; ray++) {
+                double angle = ray * 2.0 * Math.PI / RAYS;
+                double x = Math.cos(angle);
+                double y = Math.sin(angle);
+                double edge = (COVER_SAMPLE_SIZE / 2.0 - 1.5) / Math.max(Math.abs(x), Math.abs(y));
+                int px = Math.max(0, Math.min(COVER_SAMPLE_SIZE - 1, (int) Math.round(center - 0.5 + x * edge)));
+                int py = Math.max(0, Math.min(COVER_SAMPLE_SIZE - 1, (int) Math.round(center - 0.5 + y * edge)));
+                samples[ray] = SAMPLE_PIXELS[py * COVER_SAMPLE_SIZE + px];
+            }
         }
-        bitmap.recycle();
         int[] smoothed = new int[samples.length];
         for (int ray = 0; ray < RAYS; ray++) {
             int before = samples[(ray + RAYS - 1) % RAYS];

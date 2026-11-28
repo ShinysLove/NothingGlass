@@ -23,6 +23,18 @@ final class ShadeDepthHooks {
         shadeExpansion.setAccessible(true);
         Field qsExpansion = depth.getDeclaredField("qsPanelExpansion");
         qsExpansion.setAccessible(true);
+        Field fullShadeField = findOptionalField(depth, "transitionToFullShadeProgress");
+        Field wakeRadiusField = findOptionalField(depth, "wakeAndUnlockBlurRadius");
+        Field isClosedField = findOptionalField(depth, "isClosed");
+        Field shadeAnimField = findOptionalField(depth, "shadeAnimation");
+        Method finishAnim = null;
+        if (shadeAnimField != null) {
+            try {
+                finishAnim = shadeAnimField.getType().getMethod("finishIfRunning");
+                finishAnim.setAccessible(true);
+            } catch (NoSuchMethodException ignored) {}
+        }
+        final Method finishShadeAnim = finishAnim;
 
         Method supportsBlur = blurUtils.getType().getMethod("supportsBlursOnWindows");
         Method getMaxRadius = blurUtils.getType().getMethod("getMaxBlurRadius");
@@ -58,12 +70,26 @@ final class ShadeDepthHooks {
                 if (stock == null) return;
                 float shade = shadeExpansion.getFloat(param.thisObject);
                 float qs = qsExpansion.getFloat(param.thisObject);
-                if (Math.max(shade, qs) < 0.01f) {
+                float fullShade = fullShadeField != null ? fullShadeField.getFloat(param.thisObject) : 0f;
+                float wakeRadius = wakeRadiusField != null ? wakeRadiusField.getFloat(param.thisObject) : 0f;
+                boolean closed = isClosedField != null && isClosedField.getBoolean(param.thisObject);
+
+                int radius = (Integer) getRadius.invoke(stock);
+                if (fullShade < 0.01f && wakeRadius <= 0.5f && (closed || Math.max(shade, qs) < 0.01f)) {
                     loggedOpen = false;
+                    // Clear trailing low-stiffness SpringAnimation residual immediately when shade closes.
+                    if (radius > 0) {
+                        if (finishShadeAnim != null && shadeAnimField != null) {
+                            try {
+                                Object anim = shadeAnimField.get(param.thisObject);
+                                if (anim != null) finishShadeAnim.invoke(anim);
+                            } catch (Throwable ignored) {}
+                        }
+                        param.setResult(newDepth.newInstance(0, 0.0f));
+                    }
                     return;
                 }
 
-                int radius = (Integer) getRadius.invoke(stock);
                 // The native calculation already fades out blur for app launches, AOD and the brightness mirror.
                 if (radius <= 0) return;
                 float maxStockRadius = (Float) getMaxRadius.invoke(blurUtils.get(param.thisObject));
@@ -80,5 +106,15 @@ final class ShadeDepthHooks {
             }
         });
         Log.i(TAG, "Shade depth hooks installed");
+    }
+
+    private static Field findOptionalField(Class<?> cls, String name) {
+        try {
+            Field f = cls.getDeclaredField(name);
+            f.setAccessible(true);
+            return f;
+        } catch (NoSuchFieldException ignored) {
+            return null;
+        }
     }
 }

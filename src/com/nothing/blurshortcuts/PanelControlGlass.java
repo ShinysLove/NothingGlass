@@ -16,10 +16,10 @@ import de.robv.android.xposed.XposedBridge;
 
 final class PanelControlGlass {
     private static final String TAG = "NothingBlurPanels";
-    private static final int DARK_FILL = 0x99242424;
-    private static final int LIGHT_FILL = 0xb8f8f8f8;
-    private static final int DARK_BORDER = 0x53ffffff;
-    private static final int LIGHT_BORDER = 0xa6ffffff;
+    static final int DARK_FILL = 0x99242424;
+    static final int LIGHT_FILL = 0xb8f8f8f8;
+    static final int DARK_BORDER = 0x53ffffff;
+    static final int LIGHT_BORDER = 0xa6ffffff;
 
     private PanelControlGlass() {}
 
@@ -294,12 +294,13 @@ final class PanelControlGlass {
         };
     }
 
-    private static boolean isDark(Context context) {
+    static boolean isDark(Context context) {
+        if (context == null) return true;
         return (context.getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
     }
 
-    private static long packColor(int color) {
+    static long packColor(int color) {
         return (long) color << 32;
     }
 }

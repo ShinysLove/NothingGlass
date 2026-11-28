@@ -52,6 +52,8 @@ final class WidgetGlassHooks {
         Paint outline = new Paint(Paint.ANTI_ALIAS_FLAG);
         outline.setStyle(Paint.Style.STROKE);
         outline.setColor(OUTLINE_COLOR);
+        final int[] cachedRadiusId = { -1 };
+        final float[] cachedRadiusState = { -1f, 0f }; // [density, radius]
 
         ThreadLocal<Object> activeScope = new ThreadLocal<>();
         XposedBridge.deoptimizeMethod(drawPlate);
@@ -74,8 +76,12 @@ final class WidgetGlassHooks {
 
                 Context context = PanelGlassHooks.getShadeContext();
                 if (context == null) return;
-                int radiusId = context.getResources().getIdentifier(
-                        "qs_large_corner_radius", "dimen", context.getPackageName());
+                int radiusId = cachedRadiusId[0];
+                if (radiusId < 0) {
+                    radiusId = context.getResources().getIdentifier(
+                            "qs_large_corner_radius", "dimen", context.getPackageName());
+                    cachedRadiusId[0] = radiusId;
+                }
                 Canvas canvas = XposedInit.getNativeCanvas(getCanvas.invoke(getDrawContext.invoke(scope)));
                 if (canvas == null) return;
                 long size = (Long) getSize.invoke(scope);
@@ -83,7 +89,14 @@ final class WidgetGlassHooks {
                 float height = Float.intBitsToFloat((int) size);
                 float density = (Float) getDensity.invoke(scope);
                 float inset = OUTLINE_DP * density / 2f;
-                float radius = radiusId == 0 ? 20f * density : context.getResources().getDimension(radiusId);
+                float radius;
+                if (cachedRadiusState[0] == density) {
+                    radius = cachedRadiusState[1];
+                } else {
+                    radius = radiusId == 0 ? 20f * density : context.getResources().getDimension(radiusId);
+                    cachedRadiusState[0] = density;
+                    cachedRadiusState[1] = radius;
+                }
                 radius = Math.max(0f, radius - inset);
                 outline.setStrokeWidth(inset * 2f);
                 canvas.drawRoundRect(inset, inset, width - inset, height - inset, radius, radius, outline);

@@ -42,6 +42,23 @@ final class QuickSettingsEdgeBlur {
                 return panel.eval(clamp(p, float2(0.5), viewport - float2(0.5)));
             }
 
+            half4 axis4(float2 p, float d) {
+                return samplePanel(p + float2(d, 0.0)) + samplePanel(p - float2(d, 0.0))
+                        + samplePanel(p + float2(0.0, d)) + samplePanel(p - float2(0.0, d));
+            }
+
+            half4 diag4(float2 p, float d) {
+                return samplePanel(p + float2(d, d)) + samplePanel(p + float2(d, -d))
+                        + samplePanel(p + float2(-d, d)) + samplePanel(p + float2(-d, -d));
+            }
+
+            half4 knight8(float2 p, float a, float b) {
+                return samplePanel(p + float2(a, b)) + samplePanel(p + float2(a, -b))
+                        + samplePanel(p + float2(-a, b)) + samplePanel(p + float2(-a, -b))
+                        + samplePanel(p + float2(b, a)) + samplePanel(p + float2(b, -a))
+                        + samplePanel(p + float2(-b, a)) + samplePanel(p + float2(-b, -a));
+            }
+
             half4 main(float2 p) {
                 if (p.y >= viewport.y) return half4(0.0);
                 float distance = max(0.0, viewport.y - p.y);
@@ -52,20 +69,24 @@ final class QuickSettingsEdgeBlur {
                 float weight = edge * strength;
                 if (weight < 0.01) return original;
 
-                // Sample at roughly one-pixel intervals to avoid repeated outlines on icons.
-                float step = min(1.25, 0.55 * density);
-                float4 blurred = float4(0.0);
-                for (int iy = -3; iy <= 3; ++iy) {
-                    for (int ix = -3; ix <= 3; ++ix) {
-                        float2 offset = float2(float(ix), float(iy));
-                        float kernel = exp(-dot(offset, offset) / 4.5);
-                        blurred += float4(samplePanel(p + step * offset)) * kernel;
-                    }
-                }
-                float4 result = mix(float4(original), blurred * 0.07326883, weight);
-                result.rgb *= 1.0 - 0.20 * weight * edge;
+                // Sample at roughly one-pixel intervals with precomputed Gaussian weights.
+                float s1 = min(1.25, 0.55 * density);
+                float s2 = s1 * 2.0;
+                float s3 = s1 * 3.0;
+                half4 blurred = original * half(0.073268830)
+                        + axis4(p, s1) * half(0.058669093)
+                        + diag4(p, s1) * half(0.046978537)
+                        + axis4(p, s2) * half(0.030121717)
+                        + knight8(p, s2, s1) * half(0.024119585)
+                        + diag4(p, s2) * half(0.012383408)
+                        + axis4(p, s3) * half(0.009915858)
+                        + knight8(p, s3, s1) * half(0.007939998)
+                        + knight8(p, s3, s2) * half(0.004076531)
+                        + diag4(p, s3) * half(0.001341965);
+                half4 result = mix(original, blurred, half(weight));
+                result.rgb *= half(1.0 - 0.20 * weight * edge);
                 float visible = smoothstep(edgeInset, edgeInset + 34.0 * density, distance);
-                return half4(result * mix(1.0, visible, strength));
+                return result * half(mix(1.0, visible, strength));
             }
             """;
 

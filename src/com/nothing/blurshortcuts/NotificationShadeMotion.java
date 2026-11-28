@@ -70,7 +70,6 @@ final class NotificationShadeMotion {
     private static void installBackdrop(Method render, Object key, Object otherShade, Method getLayout,
             Method getTransition, Method getFrom, Method getTo, Method getProgress, Method setAlpha,
             Method getValue, boolean quickSettings) {
-        XposedBridge.deoptimizeMethod(render);
         XposedBridge.hookMethod(render, new XC_MethodHook() {
             @Override
             protected void afterHookedMethod(MethodHookParam param) throws ReflectiveOperationException {

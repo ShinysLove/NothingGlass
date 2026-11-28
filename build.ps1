@@ -32,9 +32,10 @@ Invoke-AndroidTool "$tools/aapt2.exe" @('link', '-I', $androidJar, '--manifest',
 
 $sources = @(Get-ChildItem -LiteralPath "$PSScriptRoot/src" -Recurse -Filter '*.java' | ForEach-Object FullName)
 Invoke-AndroidTool 'javac' (@('--release', '17', '-cp', $androidJar, '-d', $classes) + $sources)
-$moduleClasses = @(Get-ChildItem -LiteralPath "$classes/com" -Recurse -Filter '*.class' | ForEach-Object FullName)
-Invoke-AndroidTool 'java' (@('-cp', "$tools/lib/d8.jar", 'com.android.tools.r8.D8',
-    '--min-api', '36', '--lib', $androidJar, '--classpath', $classes, '--output', $dex) + $moduleClasses)
+$moduleJar = Join-Path $run 'module.jar'
+Invoke-AndroidTool 'jar' @('-cf', $moduleJar, '-C', $classes, 'com')
+Invoke-AndroidTool 'java' @('-cp', "$tools/lib/d8.jar", 'com.android.tools.r8.D8',
+    '--min-api', '36', '--lib', $androidJar, '--classpath', $classes, '--output', $dex, $moduleJar)
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [System.IO.Compression.ZipFile]::Open($base, 'Update')

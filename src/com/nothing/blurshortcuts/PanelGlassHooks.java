@@ -21,6 +21,9 @@ final class PanelGlassHooks {
     private static final ThreadLocal<Object> tileBorder = new ThreadLocal<>();
     private static volatile Context shadeContext;
     private static volatile boolean notificationTransparencyEnabled;
+    private static volatile Boolean crossWindowBlurEnabled;
+    private static volatile WindowManager cachedWindowManager;
+    private static volatile boolean blurListenerRegistered;
     private static boolean shadeAvailable;
 
     private PanelGlassHooks() {}
@@ -92,6 +95,8 @@ final class PanelGlassHooks {
 
         PanelControlGlass.install(loader);
         WidgetGlassHooks.install(loader);
+        ExtendedGlassHooks.install(loader);
+        DialogGlassHooks.install(loader);
         try {
             QuickSettingsEdgeBlur.install(loader);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError exception) {
@@ -256,8 +261,34 @@ final class PanelGlassHooks {
 
     static boolean isSystemBlurEnabled(Context context) {
         if (!shadeAvailable || context == null) return false;
-        WindowManager windows = context.getSystemService(WindowManager.class);
-        return windows != null && windows.isCrossWindowBlurEnabled();
+        Boolean cached = crossWindowBlurEnabled;
+        if (cached != null) return cached;
+        WindowManager windows = cachedWindowManager;
+        if (windows == null) {
+            Context app = context.getApplicationContext();
+            windows = (app != null ? app : context).getSystemService(WindowManager.class);
+            if (windows == null) return false;
+            cachedWindowManager = windows;
+        }
+        if (!blurListenerRegistered) {
+            synchronized (PanelGlassHooks.class) {
+                if (!blurListenerRegistered) {
+                    blurListenerRegistered = true;
+                    try {
+                        Context app = context.getApplicationContext();
+                        Context listenerCtx = app != null ? app : context;
+                        windows.addCrossWindowBlurEnabledListener(listenerCtx.getMainExecutor(),
+                                enabled -> crossWindowBlurEnabled = enabled);
+                        boolean current = windows.isCrossWindowBlurEnabled();
+                        crossWindowBlurEnabled = current;
+                        return current;
+                    } catch (Throwable ignored) {
+                        // Fall back to querying WindowManager directly if listener registration fails.
+                    }
+                }
+            }
+        }
+        return windows.isCrossWindowBlurEnabled();
     }
 
     private static void installTileGlass(ClassLoader loader) throws ReflectiveOperationException {
