@@ -91,10 +91,21 @@ final class PanelGlassHooks {
         }
 
         PanelControlGlass.install(loader);
+        WidgetGlassHooks.install(loader);
         try {
             QuickSettingsEdgeBlur.install(loader);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError exception) {
             Log.w(TAG, "Quick Settings edge blur unavailable", exception);
+        }
+        try {
+            QuickSettingsEdgeBlur.installTopEdge(loader);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError exception) {
+            Log.w(TAG, "Quick Settings top edge blur unavailable", exception);
+        }
+        try {
+            NotificationShadeMotion.install(loader);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError exception) {
+            Log.w(TAG, "Notification shade motion unavailable", exception);
         }
     }
 

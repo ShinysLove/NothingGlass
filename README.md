@@ -9,6 +9,8 @@ Nothing Glass is a Vector / LSPosed module for Nothing OS 5. Version 2.0 was a c
 - Hardware background blur in the unified and separate shade layouts, with translucent backgrounds at full expansion.
 - Frosted notification cards, including grouped notifications, and translucent Quick Settings tiles.
 - A soft blur along the moving lower edge of the separate Quick Settings panel. Tiles become sharp as they clear the edge and soften as the panel closes.
+- A soft upper edge for scrolling content in the separate Quick Settings and notification panels, plus smoother wallpaper dimming as the panels open.
+- Translucent, outlined Bluetooth and compact media cards in Quick Settings. During playback, colors from the album cover spread across the compact player and retract on pause.
 - Frosted footer controls in the unified Quick Settings layout. The unified layout uses its native panel transitions.
 - Matching glass surfaces for notification history, notification settings, Clear all, the Quick Settings edit button, and the active-apps chip.
 - In the separate Quick Settings toolbar, the compact VPN indicator shows the key by itself. The expanded indicator has a translucent pill and a scrolling label with softly faded edges.
@@ -22,7 +24,7 @@ You need root, a compatible Zygisk implementation, and Vector or an LSPosed buil
 
 ## Installation
 
-1. Download and install `NothingGlass-2.1.0.apk` from GitHub Releases.
+1. Download and install the Nothing Glass APK from GitHub Releases.
 2. In Vector or LSPosed, enable **Nothing Glass** and select **System UI** (`com.android.systemui`).
 3. Disable Nothing Glass 1.x, NothingBlurShortcuts, or any other module that applies conflicting SystemUI blur effects.
 4. Reboot your phone.

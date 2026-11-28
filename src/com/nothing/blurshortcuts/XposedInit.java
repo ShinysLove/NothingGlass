@@ -165,7 +165,7 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static Field sBottomOverlapField = null;
     private static Field sExpandAnimationRunningField = null;
     private static Field sDrawDismissButtonCutoutField = null;
-    private static Field sBackgroundBlurDrawableField = null;
+    private static Method sHealBackgroundHeightMethod;
     private static Field sBackgroundNormalField = null;
     private static Field sBackgroundDimmedField = null;
     private static Field sShowNoBackgroundField = null;
@@ -1621,7 +1621,10 @@ public class XposedInit implements IXposedHookLoadPackage {
             try { sBottomOverlapField = notifBgClass.getDeclaredField("mBottomOverlap"); sBottomOverlapField.setAccessible(true); } catch (Throwable ignored) {}
             try { sExpandAnimationRunningField = notifBgClass.getDeclaredField("mExpandAnimationRunning"); sExpandAnimationRunningField.setAccessible(true); } catch (Throwable ignored) {}
             try { sDrawDismissButtonCutoutField = notifBgClass.getDeclaredField("mDrawDismissButtonCutout"); sDrawDismissButtonCutoutField.setAccessible(true); } catch (Throwable ignored) {}
-            try { sBackgroundBlurDrawableField = notifBgClass.getDeclaredField("mBackgroundBlurDrawable"); sBackgroundBlurDrawableField.setAccessible(true); } catch (Throwable ignored) {}
+            try {
+                sHealBackgroundHeightMethod = notifBgClass.getDeclaredMethod("maybeHandleHeightAnomaly");
+                sHealBackgroundHeightMethod.setAccessible(true);
+            } catch (ReflectiveOperationException ignored) {}
             try { sTintColorField = notifBgClass.getDeclaredField("mTintColor"); sTintColorField.setAccessible(true); } catch (Throwable ignored) {}
             try { sNormalColorField = notifBgClass.getDeclaredField("mNormalColor"); sNormalColorField.setAccessible(true); } catch (Throwable ignored) {}
             try { sOnKeyguardField = notifBgClass.getDeclaredField("mOnKeyguard"); sOnKeyguardField.setAccessible(true); } catch (Throwable ignored) {}
@@ -2074,7 +2077,10 @@ public class XposedInit implements IXposedHookLoadPackage {
                             row.setTag(TAG_KEY_IS_COLORIZED, isColorized ? Boolean.TRUE : Boolean.FALSE);
                         }
                     }
-                    if (pureShade && !isHun && isColorized) return;
+                    if (pureShade && !isHun && isColorized) {
+                        if (Boolean.TRUE.equals(bgView.getTag(TAG_KEY_BLUR_ACTIVE))) cleanupBlur(bgView);
+                        return;
+                    }
                     boolean shadeGlass = canDrawShadeGlass && !isColorized && solidWeight > 0.01f;
 
                     // 3. Screen awake / Sleep / AOD / Bouncer check & dynamic alpha / dismissal tracking:
@@ -2098,13 +2104,14 @@ public class XposedInit implements IXposedHookLoadPackage {
                         effectiveAlpha = Math.max(0f, Math.min(1f, rowAlpha * bgAlpha * keyguardFade));
                     }
 
-                    float combinedAlpha = effectiveAlpha;
+                    // View and stack opacity are already applied to their canvas by Android.
+                    float combinedAlpha = pureShade && shadeGlass ? 1f : effectiveAlpha;
 
                     if (!sScreenAwake || (sBouncerFullyShown && !isHun)) {
                         if (Boolean.TRUE.equals(bgView.getTag(TAG_KEY_BLUR_ACTIVE))) {
                             cleanupBlur(bgView);
                         }
-                        param.setResult(null);
+                        if (!pureShade || isHun) param.setResult(null);
                         return;
                     }
 
@@ -2154,8 +2161,12 @@ public class XposedInit implements IXposedHookLoadPackage {
                         if (Boolean.TRUE.equals(bgView.getTag(TAG_KEY_BLUR_ACTIVE))) {
                             cleanupBlur(bgView);
                         }
-                        param.setResult(null);
+                        if (!pureShade || isHun) param.setResult(null);
                         return;
+                    }
+
+                    if (shadeGlass && sHealBackgroundHeightMethod != null) {
+                        try { sHealBackgroundHeightMethod.invoke(bgView); } catch (ReflectiveOperationException ignored) {}
                     }
 
                     int bgTop = 0;
@@ -2238,7 +2249,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                         } else if (Boolean.TRUE.equals(bgView.getTag(TAG_KEY_BLUR_ACTIVE))) {
                             cleanupBlur(bgView);
                         }
-                        param.setResult(null);
+                        if (!shadeGlass) param.setResult(null);
                         return;
                     }
 
@@ -3923,12 +3934,7 @@ public class XposedInit implements IXposedHookLoadPackage {
         }
         try {
             Object bd = bgView.getTag(TAG_KEY_BLUR_DRAWABLE);
-            if (bd == null && sBackgroundBlurDrawableField != null) {
-                try { bd = sBackgroundBlurDrawableField.get(bgView); } catch (Throwable ignored) {}
-            }
-            if (bd == null) {
-                try { bd = XposedHelpers.getObjectField(bgView, "mBackgroundBlurDrawable"); } catch (Throwable ignored) {}
-            }
+            // SystemUI keeps its own blur drawable for rows handed back to the stock renderer.
             if (bd instanceof Drawable) {
                 Drawable d = (Drawable) bd;
                 d.setAlpha(0);
@@ -3938,7 +3944,7 @@ public class XposedInit implements IXposedHookLoadPackage {
         bgView.setTag(TAG_KEY_BLUR_ACTIVE, Boolean.FALSE);
     }
 
-    private static Canvas getNativeCanvas(Object composeCanvas) {
+    static Canvas getNativeCanvas(Object composeCanvas) {
         if (composeCanvas == null) return null;
         if (sComposeGetInternalCanvasMethod != null) {
             try {
