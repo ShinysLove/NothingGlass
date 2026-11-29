@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nothing Media Sheet</string>
+    <string name="module_description">Модальный плеер в стиле Nothing Glass по нажатию на плеер в быстрых настройках (Nothing OS 5)</string>
+</resources>

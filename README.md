@@ -2,7 +2,7 @@
 
 Nothing Glass is a Vector / LSPosed module for Nothing OS 5. Version 2.0 was a complete rewrite based on NothingBlurShortcuts. Version 2.1 extends the glass effects to the unified shade, where notifications and Quick Settings share the same swipe gesture.
 
-[Download the latest APK](https://github.com/ShinysLove/NothingGlass/releases/latest)
+[Download the latest APKs](https://github.com/ShinysLove/NothingGlass/releases/latest)
 
 ## Features
 
@@ -16,6 +16,14 @@ Nothing Glass is a Vector / LSPosed module for Nothing OS 5. Version 2.0 was a c
 - In the separate Quick Settings toolbar, the compact VPN indicator shows the key by itself. The expanded indicator has a translucent pill and a scrolling label with softly faded edges.
 - Frosted lock-screen shortcuts and notifications, heads-up alerts, and volume controls inherited from NothingBlurShortcuts.
 
+## Nothing Media Sheet (Companion Module)
+
+This repository also includes [Nothing Media Sheet](NothingMediaSheet/README.md) (`NothingMediaSheet/`, package `io.github.nothingmediasheet`), an optional companion Vector / LSPosed module for Nothing OS 5:
+
+- Tapping the Quick Settings / shade media card opens a floating frosted-glass expanded media player sheet with container-morph transitions and an animated 3-color AGSL artwork mesh background.
+- Includes a dotless reactive seekbar, 5-slot transport controls (prev, play/pause, next, and custom session actions), live music volume bar, and an audio output switcher pill.
+- Supports tapping the artwork header to open the active player app, swiping down or tapping outside to dismiss, and auto-dismissing on screen off.
+
 ## Compatibility
 
 The module targets **Nothing OS 5.0 (Android 17)**. The separate layout was tested on the **Nothing Phone (3a), A059 / Asteroids**, with firmware build **2611061007**. The unified layout hooks were checked against SystemUI from that build. On-device testing of the unified layout is pending.
@@ -24,8 +32,8 @@ You need root, a compatible Zygisk implementation, and Vector or an LSPosed buil
 
 ## Installation
 
-1. Download and install the Nothing Glass APK from GitHub Releases.
-2. In Vector or LSPosed, enable **Nothing Glass** and select **System UI** (`com.android.systemui`).
+1. Download and install the Nothing Glass APK (and optionally `NothingMediaSheet-1.0.7.apk`) from GitHub Releases.
+2. In Vector or LSPosed, enable **Nothing Glass** (and **Nothing Media Sheet** if installed) and select **System UI** (`com.android.systemui`).
 3. Disable Nothing Glass 1.x, NothingBlurShortcuts, or any other module that applies conflicting SystemUI blur effects.
 4. Reboot your phone.
 
@@ -41,15 +49,19 @@ On Windows PowerShell:
 
 ```powershell
 ./build.ps1
+# Optional companion module:
+./NothingMediaSheet/build.ps1
 ```
 
 On Linux or macOS, set `ANDROID_HOME` to your Android SDK path, install `zip`, and run:
 
 ```sh
 ./build.sh
+# Optional companion module:
+./NothingMediaSheet/build.sh
 ```
 
-Both scripts produce `bin/NothingGlass.apk`. Build output and the local signing key are kept out of Git.
+Both scripts produce `bin/NothingGlass.apk` (and `NothingMediaSheet/bin/NothingMediaSheet.apk` for the companion module). Build output and the local signing key are kept out of Git.
 
 ## Credits
 

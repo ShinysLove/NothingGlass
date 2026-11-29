@@ -6,5 +6,7 @@ bin/*.png
 bin/*.xml
 /.build/
 /bin/*.apk
+/NothingMediaSheet/.build/
+/NothingMediaSheet/bin/
 /screenshots/
 /build_env
