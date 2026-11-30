@@ -76,6 +76,7 @@ final class ShadeDepthHooks {
 
                 int radius = (Integer) getRadius.invoke(stock);
                 if (fullShade < 0.01f && wakeRadius <= 0.5f && (closed || Math.max(shade, qs) < 0.01f)) {
+                    StatusBarBlurHooks.onShadeExpansionChanged(0f);
                     loggedOpen = false;
                     // Clear trailing low-stiffness SpringAnimation residual immediately when shade closes.
                     if (radius > 0) {
@@ -90,6 +91,7 @@ final class ShadeDepthHooks {
                     return;
                 }
 
+                StatusBarBlurHooks.onShadeExpansionChanged(Math.max(shade, Math.max(qs, fullShade)));
                 // The native calculation already fades out blur for app launches, AOD and the brightness mirror.
                 if (radius <= 0) return;
                 float maxStockRadius = (Float) getMaxRadius.invoke(blurUtils.get(param.thisObject));

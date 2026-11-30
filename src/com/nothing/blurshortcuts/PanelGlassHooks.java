@@ -112,6 +112,8 @@ final class PanelGlassHooks {
         } catch (ReflectiveOperationException | RuntimeException | LinkageError exception) {
             Log.w(TAG, "Notification shade motion unavailable", exception);
         }
+        ShadeEntranceAnimations.install(loader);
+        StatusBarBlurHooks.install(loader);
     }
 
     private static void enableNativeShadeBlur(ClassLoader loader) throws ReflectiveOperationException {

@@ -1415,6 +1415,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                             if (sStateField != null) sStatusBarState = sStateField.getInt(param.thisObject);
                             else sStatusBarState = (Integer) XposedHelpers.getObjectField(param.thisObject, "mState");
                         } catch (Throwable ignored) {}
+                        StatusBarBlurHooks.onStateChanged();
                     }
                 });
                 XposedBridge.hookAllMethods(sscCls, "setState", new XC_MethodHook() {
@@ -3121,9 +3122,14 @@ public class XposedInit implements IXposedHookLoadPackage {
         }
     }
 
+    static boolean isStatusBarUnlockedAwake() {
+        return sScreenAwake && sStatusBarState == 0 && !sBouncerShowing;
+    }
+
     private static void onStatusBarStateChanged(int oldState, int newState) {
         if (sStatusBarState == newState && oldState == newState) return;
         sStatusBarState = newState;
+        StatusBarBlurHooks.onStateChanged();
         Log.i(TAG, "onStatusBarStateChanged: " + oldState + " -> " + newState);
         if (newState == 1) {
             sLsToShadeProgress = 0f;
@@ -3917,6 +3923,7 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static void onBouncerShowingChanged(boolean showing, String reason) {
         if (sBouncerShowing == showing) return;
         sBouncerShowing = showing;
+        StatusBarBlurHooks.onStateChanged();
         Handler h = getMainHandler();
         if (showing) {
             sBouncerFullyShown = false;
@@ -4070,6 +4077,7 @@ public class XposedInit implements IXposedHookLoadPackage {
         if (!sScreenAwake && sNotificationBlursCleared) return;
         sScreenAwake = false;
         sNotificationBlursCleared = true;
+        StatusBarBlurHooks.onStateChanged();
         sFractionToShade = 0f;
         sLsToShadeProgress = 0f;
         Handler h = getMainHandler();
@@ -4107,6 +4115,7 @@ public class XposedInit implements IXposedHookLoadPackage {
         if (sScreenAwake) return;
         sScreenAwake = true;
         sNotificationBlursCleared = false;
+        StatusBarBlurHooks.onStateChanged();
         sFractionToShade = 0f;
         sLsToShadeProgress = 0f;
 
